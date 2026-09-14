@@ -1,0 +1,96 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: cr-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: cr-backend
+    env_file:
+      - ./backend/.env
+    environment:
+
+      REDIS_URL: redis://redis:6379
+      PYTHON_SERVICE_URL: http://python-service:8000
+      NODE_BACKEND_URL: http://backend:5000
+    ports:
+      - "5000:5000"
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: cr-node-worker
+    command: ["node", "worker.js"]
+    env_file:
+      - ./backend/.env
+    environment:
+      REDIS_URL: redis://redis:6379
+      PYTHON_SERVICE_URL: http://python-service:8000
+      NODE_BACKEND_URL: http://backend:5000
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  python-service:
+    build:
+      context: ./python-rag-service
+      dockerfile: Dockerfile
+    container_name: cr-python-service
+    env_file:
+      - ./python-rag-service/.env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      NODE_BACKEND_URL: http://backend:5000
+
+    ports:
+      - "8000:8000"
+    volumes:
+      - chroma_data:/app/app/storage/chroma_db
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  python-worker:
+    build:
+      context: ./python-rag-service
+      dockerfile: Dockerfile
+    container_name: cr-python-worker
+    command: ["python", "worker.py"]
+    env_file:
+      - ./python-rag-service/.env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      NODE_BACKEND_URL: http://backend:5000
+    volumes:
+      - chroma_data:/app/app/storage/chroma_db
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:5000/api}
+    container_name: cr-frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+  chroma_data:
